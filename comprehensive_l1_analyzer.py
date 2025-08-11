@@ -149,64 +149,15 @@ class ComprehensiveL1Analyzer:
         if not self.clickhouse_client:
             return
         
-        comprehensive_anomalies_table = """
-        CREATE TABLE IF NOT EXISTS l1_anomaly_detection.comprehensive_anomalies (
-            anomaly_id String,
-            timestamp DateTime DEFAULT now(),
-            file_path String,
-            file_format LowCardinality(String),
-            analysis_category LowCardinality(String),
-            anomaly_type LowCardinality(String),
-            severity LowCardinality(String),
-            confidence_score Float64,
-            packet_number UInt32,
-            line_number UInt32,
-            description String,
-            ue_context UInt8,
-            fronthaul_context UInt8,
-            mac_context UInt8,
-            protocol_context UInt8,
-            signal_context UInt8,
-            performance_context UInt8,
-            ml_detected UInt8,
-            rule_based_detected UInt8,
-            cross_correlated UInt8,
-            details String
-        ) ENGINE = MergeTree()
-        ORDER BY (timestamp, file_path, analysis_category, anomaly_type)
-        """
-        
-        l1_analysis_sessions_table = """
-        CREATE TABLE IF NOT EXISTS l1_anomaly_detection.l1_analysis_sessions (
-            session_id String,
-            timestamp DateTime DEFAULT now(),
-            file_path String,
-            file_format LowCardinality(String),
-            total_packets UInt32,
-            total_lines UInt32,
-            ue_events_count UInt32,
-            fronthaul_issues_count UInt32,
-            mac_anomalies_count UInt32,
-            protocol_violations_count UInt32,
-            signal_quality_issues_count UInt32,
-            performance_issues_count UInt32,
-            total_anomalies UInt32,
-            high_severity_anomalies UInt32,
-            medium_severity_anomalies UInt32,
-            low_severity_anomalies UInt32,
-            overall_health_score Float64,
-            analysis_duration_seconds Float64,
-            session_details String
-        ) ENGINE = MergeTree()
-        ORDER BY (timestamp, file_path)
-        """
-        
+        # Tables are now created by setup_clickhouse_tables.py script
+        # Just verify they exist and are accessible
         try:
-            self.clickhouse_client.command(comprehensive_anomalies_table)
-            self.clickhouse_client.command(l1_analysis_sessions_table)
-            print("Comprehensive L1 analysis tables created in ClickHouse")
+            # Test table access
+            self.clickhouse_client.query("SELECT count() FROM l1_anomaly_detection.comprehensive_anomalies LIMIT 1")
+            self.clickhouse_client.query("SELECT count() FROM l1_anomaly_detection.l1_analysis_sessions LIMIT 1")
+            print("Comprehensive L1 analysis tables verified in ClickHouse")
         except Exception as e:
-            print(f"Failed to create comprehensive tables: {e}")
+            print(f"ClickHouse tables not accessible - analysis will continue without ClickHouse storage: {e}")
     
     def detect_file_format(self, file_path: str) -> str:
         """Enhanced file format detection for all L1 analysis types"""
