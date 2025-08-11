@@ -116,82 +116,123 @@ class HybridMLTrainer:
     def load_and_preprocess_data(self):
         """Load normal data and create anomaly labels for supervised training"""
         print("Loading and preprocessing training data...")
+        print(f"  Checking training data path: {self.normal_data_path}")
         
         # Load normal data
         normal_samples = []
         normal_labels = []
         
         if not os.path.exists(self.normal_data_path):
-            print(f"Warning: Normal data path {self.normal_data_path} does not exist")
+            print(f"ERROR: Normal data path {self.normal_data_path} does not exist")
+            print("Please create the directory and add training files (.txt, .log, .pcap)")
             return None, None, None, None
         
-        for filename in os.listdir(self.normal_data_path):
+        print("  Scanning for training files...")
+        files = [f for f in os.listdir(self.normal_data_path) if f.endswith(('.txt', '.log', '.pcap'))]
+        
+        if not files:
+            print(f"ERROR: No training files found in {self.normal_data_path}")
+            print("Please add .txt, .log, or .pcap files to the training directory")
+            return None, None, None, None
+        
+        print(f"  Found {len(files)} training files: {files}")
+        
+        for i, filename in enumerate(files, 1):
+            print(f"    Processing file {i}/{len(files)}: {filename}")
             file_path = os.path.join(self.normal_data_path, filename)
             
             if filename.endswith(('.txt', '.log', '.pcap')):
                 # Extract features from file
+                print(f"      Extracting features from {filename}...")
                 features = self.extract_features_from_file(file_path)
                 if features is not None:
                     normal_samples.extend(features)
                     normal_labels.extend([0] * len(features))  # 0 = normal
+                    print(f"      Success: Extracted {len(features)} feature vectors")
+                else:
+                    print(f"      Warning: No features extracted from {filename}")
         
         if not normal_samples:
-            print("No normal samples found. Please add files to training_data/normal/")
+            print("ERROR: No normal samples found. Please add files to training_data/normal/")
             return None, None, None, None
         
+        print(f"  Successfully extracted {len(normal_samples)} feature vectors")
+        
         # Convert to numpy arrays
+        print("  Converting to numpy arrays...")
         X = np.array(normal_samples)
         y = np.array(normal_labels)
+        print(f"    Feature matrix shape: {X.shape}")
         
         # Create some synthetic anomalies for supervised training
-        # This simulates anomalous patterns for validation
+        print("  Generating synthetic anomalies for training...")
         anomaly_samples = self.generate_synthetic_anomalies(X, contamination_rate=0.1)
         anomaly_labels = np.ones(len(anomaly_samples))  # 1 = anomaly
+        print(f"    Generated {len(anomaly_samples)} synthetic anomaly samples")
         
         # Combine normal and synthetic anomaly data
+        print("  Combining normal and synthetic data...")
         X_combined = np.vstack([X, anomaly_samples])
         y_combined = np.hstack([y, anomaly_labels])
         
         # Scale features
+        print("  Scaling features with StandardScaler...")
         X_scaled = self.scaler.fit_transform(X_combined)
+        print("  Feature scaling complete")
         
         # Split into training and validation sets
+        print("  Creating train-validation split...")
         X_train, X_val, y_train, y_val = train_test_split(
             X_scaled, y_combined, test_size=0.2, random_state=42, stratify=y_combined
         )
         
-        print(f"Loaded {len(X)} normal samples")
-        print(f"Generated {len(anomaly_samples)} synthetic anomaly samples")
-        print(f"Training set: {len(X_train)} samples")
-        print(f"Validation set: {len(X_val)} samples")
+        print(f"  Loaded {len(X)} normal samples")
+        print(f"  Generated {len(anomaly_samples)} synthetic anomaly samples") 
+        print(f"  Training set: {len(X_train)} samples")
+        print(f"  Validation set: {len(X_val)} samples")
+        print("Data loading and preprocessing complete!")
         
         return X_train, X_val, y_train, y_val
     
     def extract_features_from_file(self, file_path):
         """Extract numerical features from network log files with UE event support"""
         try:
+            print(f"        Attempting advanced feature extraction...")
             # Use enhanced UE event processor for better feature extraction
-            from enhanced_ue_event_processor import UEEventProcessor
-            
-            ue_processor = UEEventProcessor()
-            file_format = ue_processor.detect_file_format(file_path)
-            
-            # Process file based on format
-            if file_format == 'pcap':
-                ue_results = ue_processor.process_pcap_ue_events(file_path)
-                if ue_results and 'ue_features' in ue_results:
-                    return ue_results['ue_features']
-            elif file_format in ['hdf5_text', 'text']:
-                ue_results = ue_processor.process_hdf5_text_ue_events(file_path)
-                if ue_results and 'ue_features' in ue_results:
-                    return ue_results['ue_features']
+            try:
+                from enhanced_ue_event_processor import UEEventProcessor
+                print(f"        UE event processor imported successfully")
+                
+                ue_processor = UEEventProcessor()
+                file_format = ue_processor.detect_file_format(file_path)
+                print(f"        Detected file format: {file_format}")
+                
+                # Process file based on format
+                if file_format == 'pcap':
+                    print(f"        Processing as PCAP file...")
+                    ue_results = ue_processor.process_pcap_ue_events(file_path)
+                    if ue_results and 'ue_features' in ue_results:
+                        print(f"        Advanced PCAP processing successful")
+                        return ue_results['ue_features']
+                elif file_format in ['hdf5_text', 'text']:
+                    print(f"        Processing as text/HDF5 file...")
+                    ue_results = ue_processor.process_hdf5_text_ue_events(file_path)
+                    if ue_results and 'ue_features' in ue_results:
+                        print(f"        Advanced text processing successful")
+                        return ue_results['ue_features']
+            except ImportError as e:
+                print(f"        Warning: UE event processor import failed: {e}")
+            except Exception as e:
+                print(f"        Warning: Advanced feature extraction failed: {e}")
             
             # Fallback to basic feature extraction
+            print(f"        Using basic feature extraction...")
             with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                 content = f.read()
             
             # Extract basic statistical features
             lines = content.strip().split('\n')
+            print(f"        Processing {len(lines)} lines for basic features...")
             features_list = []
             
             for i, line in enumerate(lines):
