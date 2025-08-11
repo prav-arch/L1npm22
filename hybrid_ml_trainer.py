@@ -436,6 +436,15 @@ class HybridMLTrainer:
         except Exception as e:
             print(f"Failed to store training metrics: {e}")
     
+    def train_hybrid_models(self, normal_data_path=None, anomalous_data_path=None, output_dir=None):
+        """Train hybrid models with specified paths - called by comprehensive analyzer"""
+        if normal_data_path:
+            self.normal_data_path = normal_data_path
+        if output_dir:
+            self.models_save_path = output_dir
+        
+        return self.train_complete_system()
+    
     def train_complete_system(self):
         """Run complete hybrid training pipeline"""
         print("Starting Hybrid ML Training Pipeline")

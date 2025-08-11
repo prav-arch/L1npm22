@@ -152,9 +152,9 @@ class ComprehensiveL1Analyzer:
         # Tables are now created by setup_clickhouse_tables.py script
         # Just verify they exist and are accessible
         try:
-            # Test table access
-            self.clickhouse_client.query("SELECT count() FROM l1_anomaly_detection.comprehensive_anomalies LIMIT 1")
-            self.clickhouse_client.query("SELECT count() FROM l1_anomaly_detection.l1_analysis_sessions LIMIT 1")
+            # Test table access with correct method
+            self.clickhouse_client.command("SELECT count() FROM l1_anomaly_detection.comprehensive_anomalies LIMIT 1")
+            self.clickhouse_client.command("SELECT count() FROM l1_anomaly_detection.l1_analysis_sessions LIMIT 1")
             print("Comprehensive L1 analysis tables verified in ClickHouse")
         except Exception as e:
             print(f"ClickHouse tables not accessible - analysis will continue without ClickHouse storage: {e}")
