@@ -29,13 +29,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const data = JSON.parse(message.toString());
         
         if (data.type === 'get_recommendations') {
-          const { anomalyId, description } = data;
+          const { anomalyId } = data;
           
-          // Call TSLAM service for recommendations
+          // Get anomaly details from storage
+          const anomaly = await storage.getAnomaly(anomalyId);
+          if (!anomaly) {
+            ws.send(JSON.stringify({ type: 'error', data: 'Anomaly not found' }));
+            return;
+          }
+          
+          // Call Mistral LLM service for recommendations
           const pythonProcess = spawn('python3', [
-            path.join(process.cwd(), 'server/services/tslam_service.py'),
-            anomalyId,
-            description
+            path.join(process.cwd(), 'server/llm_service.py'),
+            JSON.stringify(anomaly)
           ]);
           
           pythonProcess.stdout.on('data', (chunk) => {

@@ -18,14 +18,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Search, RefreshCw, AlertTriangle, Smartphone, Network, Shield } from "lucide-react";
-import RecommendationsModal from "./recommendations-modal";
+import { RecommendationsPopup } from "./RecommendationsPopup";
 import type { Anomaly } from "@shared/schema";
 
 export default function AnomalyTable() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [severityFilter, setSeverityFilter] = useState("all");
-  const [selectedAnomaly, setSelectedAnomaly] = useState<{ id: string; description: string } | null>(null);
+  const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const { data: anomalies = [], isLoading, refetch } = useQuery<Anomaly[]>({
@@ -69,10 +69,7 @@ export default function AnomalyTable() {
   };
 
   const handleGetRecommendations = (anomaly: Anomaly) => {
-    setSelectedAnomaly({
-      id: anomaly.id,
-      description: anomaly.description,
-    });
+    setSelectedAnomaly(anomaly);
     setIsModalOpen(true);
   };
 
@@ -249,7 +246,7 @@ export default function AnomalyTable() {
         )}
       </div>
 
-      <RecommendationsModal
+      <RecommendationsPopup
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         anomaly={selectedAnomaly}

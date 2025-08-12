@@ -294,32 +294,57 @@ class HybridMLTrainer:
     
     def train_supervised_models(self, X_train, y_train):
         """Train supervised models on normal data"""
-        print("Training supervised models...")
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] Training supervised models...")
         
         # Separate normal data for One-Class SVM
         X_normal = X_train[y_train == 0]
+        print(f"[{timestamp}] Separated {len(X_normal)} normal samples for One-Class SVM")
         
         # Train One-Class SVM on normal data only
+        print(f"[{timestamp}] Starting One-Class SVM training...")
+        start_time = time.time()
         self.supervised_svm.fit(X_normal)
-        print(f"One-Class SVM trained on {len(X_normal)} normal samples")
+        svm_duration = time.time() - start_time
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] One-Class SVM training complete ({svm_duration:.2f}s)")
         
         # Train Random Forest as binary classifier
+        print(f"[{timestamp}] Starting Random Forest training...")
+        start_time = time.time()
         self.supervised_rf.fit(X_train, y_train)
-        print(f"Random Forest trained on {len(X_train)} samples")
+        rf_duration = time.time() - start_time
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] Random Forest training complete ({rf_duration:.2f}s)")
+        
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] All supervised models trained successfully")
     
     def train_unsupervised_models(self, X_train):
         """Tune unsupervised models with training data"""
-        print("Training/tuning unsupervised models...")
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] Training/tuning unsupervised models...")
         
         # Isolation Forest
+        print(f"[{timestamp}] Starting Isolation Forest training...")
+        start_time = time.time()
         self.unsupervised_isolation.fit(X_train)
-        print(f"Isolation Forest fitted on {len(X_train)} samples")
+        iso_duration = time.time() - start_time
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] Isolation Forest training complete ({iso_duration:.2f}s)")
         
         # DBSCAN doesn't require fitting, but we can analyze clusters
+        print(f"[{timestamp}] Running DBSCAN cluster analysis...")
+        start_time = time.time()
         clusters = self.unsupervised_dbscan.fit_predict(X_train)
         unique_clusters = len(set(clusters)) - (1 if -1 in clusters else 0)
         outliers = sum(1 for c in clusters if c == -1)
-        print(f"DBSCAN analysis: {unique_clusters} clusters, {outliers} outliers")
+        dbscan_duration = time.time() - start_time
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] DBSCAN analysis complete ({dbscan_duration:.2f}s): {unique_clusters} clusters, {outliers} outliers")
+        
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] All unsupervised models trained successfully")
     
     def validate_models(self, X_val, y_val):
         """Validate all models and calculate F-scores"""
