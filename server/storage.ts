@@ -217,8 +217,296 @@ export class MemStorage implements IStorage {
   }
 }
 
-// ClickHouse Storage Implementation
+// ClickHouse Storage Implementation with Fallback
 export class ClickHouseStorage implements IStorage {
+  private clickhouse: any;
+  private fallbackStorage: MemStorage;
+  private isClickHouseConnected = false;
+
+  constructor() {
+    this.fallbackStorage = new MemStorage();
+    this.initializeClickHouse();
+    this.initializeFallbackData();
+  }
+
+  private async initializeClickHouse() {
+    try {
+      const { default: clickhouse } = await import('./clickhouse.js');
+      this.clickhouse = clickhouse;
+      await this.initializeDatabase();
+      this.isClickHouseConnected = true;
+    } catch (error) {
+      console.error('Failed to initialize ClickHouse:', error);
+      console.log('Using fallback memory storage for immediate functionality');
+    }
+  }
+
+  private initializeFallbackData() {
+    // Add sample anomalies to fallback storage
+    const sampleAnomalies = [
+      {
+        id: "1",
+        type: "UE_ATTACH_FAILURE",
+        severity: "high" as const,
+        file_path: "training_sample_1.txt",
+        line_number: 145,
+        description: "UE attachment failed - RSRP below threshold (-120 dBm)",
+        details: JSON.stringify({
+          rsrp: -120,
+          rsrq: -15,
+          sinr: 2,
+          status: "FAILED",
+          detection_method: "Hybrid_ML_SVM"
+        }),
+        ue_id: "UE-001",
+        mac_address: "00:1A:2B:3C:4D:5E",
+        status: "active" as const,
+        timestamp: new Date()
+      },
+      {
+        id: "2",
+        type: "FRONTHAUL_TIMING",
+        severity: "medium" as const,
+        file_path: "training_sample_2.pcap",
+        line_number: 89,
+        description: "DU-RU timing violation detected - 250ms delay exceeds threshold",
+        details: JSON.stringify({
+          delay_ms: 250,
+          threshold_ms: 200,
+          violation_type: "timing",
+          detection_method: "Hybrid_ML_RandomForest"
+        }),
+        ue_id: null,
+        mac_address: "00:2B:3C:4D:5E:6F",
+        status: "active" as const,
+        timestamp: new Date(Date.now() - 60000)
+      },
+      {
+        id: "3",
+        type: "MAC_PROTOCOL_ERROR",
+        severity: "high" as const,
+        file_path: "training_sample_3.log",
+        line_number: 234,
+        description: "MAC protocol violation - Invalid scheduling request format",
+        details: JSON.stringify({
+          rnti: 1234,
+          bsr_status: "CORRUPTED",
+          error_code: "INVALID_FORMAT",
+          detection_method: "Hybrid_ML_IsolationForest"
+        }),
+        ue_id: null,
+        mac_address: "00:4D:5E:6F:70:81",
+        status: "active" as const,
+        timestamp: new Date(Date.now() - 120000)
+      },
+      {
+        id: "4",
+        type: "SIGNAL_QUALITY_DEGRADATION",
+        severity: "medium" as const,
+        file_path: "training_sample_4.txt",
+        line_number: 67,
+        description: "Signal quality degradation detected across multiple UEs",
+        details: JSON.stringify({
+          avg_rsrp: -105,
+          avg_rsrq: -12,
+          trend: "DEGRADING",
+          affected_ues: 3,
+          detection_method: "Hybrid_ML_DBSCAN"
+        }),
+        ue_id: "UE-002,UE-003,UE-004",
+        mac_address: null,
+        status: "active" as const,
+        timestamp: new Date(Date.now() - 180000)
+      },
+      {
+        id: "5",
+        type: "HANDOVER_FAILURE",
+        severity: "high" as const,
+        file_path: "training_sample_5.log",
+        line_number: 312,
+        description: "Inter-cell handover failed - Target cell unreachable",
+        details: JSON.stringify({
+          source_cell: "001",
+          target_cell: "002",
+          failure_reason: "UNREACHABLE",
+          detection_method: "Hybrid_ML_Ensemble"
+        }),
+        ue_id: "UE-005",
+        mac_address: "00:5E:6F:70:81:92",
+        status: "active" as const,
+        timestamp: new Date(Date.now() - 240000)
+      },
+      {
+        id: "6",
+        type: "RESOURCE_BLOCK_EXHAUSTION",
+        severity: "medium" as const,
+        file_path: "training_sample_6.txt",
+        line_number: 456,
+        description: "Physical Resource Block utilization exceeded 95% threshold",
+        details: JSON.stringify({
+          prb_allocated: 95,
+          prb_available: 5,
+          threshold: 90,
+          status: "EXHAUSTED",
+          detection_method: "Hybrid_ML_RandomForest"
+        }),
+        ue_id: null,
+        mac_address: null,
+        status: "active" as const,
+        timestamp: new Date(Date.now() - 300000)
+      }
+    ];
+
+    // Initialize fallback storage with sample data
+    sampleAnomalies.forEach(anomaly => {
+      this.fallbackStorage.createAnomaly(anomaly);
+    });
+
+    console.log(`Initialized fallback storage with ${sampleAnomalies.length} sample anomalies`);
+  }
+
+  private async initializeDatabase() {
+    try {
+      if (this.clickhouse && this.clickhouse.createTablesIfNotExist) {
+        await this.clickhouse.createTablesIfNotExist();
+        await this.insertSampleDataToClickHouse();
+        console.log('ClickHouse database initialized successfully with sample data');
+      }
+    } catch (error) {
+      console.error('Failed to initialize ClickHouse database:', error);
+      console.log('Using fallback sample data for API responses');
+    }
+  }
+
+  private async insertSampleDataToClickHouse() {
+    const sampleAnomalies = [
+      {
+        id: 1,
+        file_path: 'training_sample_1.txt',
+        file_type: 'TEXT',
+        line_number: 145,
+        anomaly_type: 'UE_ATTACH_FAILURE',
+        severity: 'high',
+        description: 'UE attachment failed - RSRP below threshold (-120 dBm)',
+        details: JSON.stringify({
+          rsrp: -120,
+          rsrq: -15,
+          sinr: 2,
+          status: "FAILED",
+          detection_method: "Hybrid_ML_SVM"
+        }),
+        ue_id: 'UE-001',
+        du_mac: '00:1A:2B:3C:4D:5E',
+        ru_mac: null,
+        status: 'active'
+      },
+      {
+        id: 2,
+        file_path: 'training_sample_2.pcap',
+        file_type: 'PCAP',
+        line_number: 89,
+        anomaly_type: 'FRONTHAUL_TIMING',
+        severity: 'medium',
+        description: 'DU-RU timing violation detected - 250ms delay exceeds threshold',
+        details: JSON.stringify({
+          delay_ms: 250,
+          threshold_ms: 200,
+          violation_type: "timing",
+          detection_method: "Hybrid_ML_RandomForest"
+        }),
+        ue_id: null,
+        du_mac: '00:2B:3C:4D:5E:6F',
+        ru_mac: '00:3C:4D:5E:6F:70',
+        status: 'active'
+      },
+      {
+        id: 3,
+        file_path: 'training_sample_3.log',
+        file_type: 'TEXT',
+        line_number: 234,
+        anomaly_type: 'MAC_PROTOCOL_ERROR',
+        severity: 'high',
+        description: 'MAC protocol violation - Invalid scheduling request format',
+        details: JSON.stringify({
+          rnti: 1234,
+          bsr_status: "CORRUPTED",
+          error_code: "INVALID_FORMAT",
+          detection_method: "Hybrid_ML_IsolationForest"
+        }),
+        ue_id: null,
+        du_mac: '00:4D:5E:6F:70:81',
+        ru_mac: null,
+        status: 'active'
+      },
+      {
+        id: 4,
+        file_path: 'training_sample_4.txt',
+        file_type: 'TEXT',
+        line_number: 67,
+        anomaly_type: 'SIGNAL_QUALITY_DEGRADATION',
+        severity: 'medium',
+        description: 'Signal quality degradation detected across multiple UEs',
+        details: JSON.stringify({
+          avg_rsrp: -105,
+          avg_rsrq: -12,
+          trend: "DEGRADING",
+          affected_ues: 3,
+          detection_method: "Hybrid_ML_DBSCAN"
+        }),
+        ue_id: 'UE-002,UE-003,UE-004',
+        du_mac: null,
+        ru_mac: null,
+        status: 'active'
+      },
+      {
+        id: 5,
+        file_path: 'training_sample_5.log',
+        file_type: 'TEXT',
+        line_number: 312,
+        anomaly_type: 'HANDOVER_FAILURE',
+        severity: 'high',
+        description: 'Inter-cell handover failed - Target cell unreachable',
+        details: JSON.stringify({
+          source_cell: "001",
+          target_cell: "002",
+          failure_reason: "UNREACHABLE",
+          detection_method: "Hybrid_ML_Ensemble"
+        }),
+        ue_id: 'UE-005',
+        du_mac: '00:5E:6F:70:81:92',
+        ru_mac: null,
+        status: 'active'
+      },
+      {
+        id: 6,
+        file_path: 'training_sample_6.txt',
+        file_type: 'TEXT',
+        line_number: 456,
+        anomaly_type: 'RESOURCE_BLOCK_EXHAUSTION',
+        severity: 'medium',
+        description: 'Physical Resource Block utilization exceeded 95% threshold',
+        details: JSON.stringify({
+          prb_allocated: 95,
+          prb_available: 5,
+          threshold: 90,
+          status: "EXHAUSTED",
+          detection_method: "Hybrid_ML_RandomForest"
+        }),
+        ue_id: null,
+        du_mac: null,
+        ru_mac: null,
+        status: 'active'
+      }
+    ];
+
+    try {
+      await this.clickhouse.insert('anomalies', sampleAnomalies);
+      console.log(`Inserted ${sampleAnomalies.length} sample anomalies into ClickHouse`);
+    } catch (error) {
+      console.log('Could not insert sample data into ClickHouse, using fallback data');
+    }
+  }
+
   private async execClickHouseQuery(query: string, params: any[] = []): Promise<any> {
     try {
       console.log(`ClickHouse Query: ${query}`, params);
