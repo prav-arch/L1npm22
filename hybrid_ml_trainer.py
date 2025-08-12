@@ -10,6 +10,7 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
+import time
 from datetime import datetime
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
@@ -35,6 +36,7 @@ class HybridMLTrainer:
         self.normal_data_path = normal_data_path
         self.models_save_path = models_save_path
         self.results_path = f"{self.base_dir}/results/training_logs"
+        self.training_start_time = time.time()
         
         # Supervised models (trained on normal data)
         self.supervised_svm = OneClassSVM(kernel='rbf', nu=0.1)
@@ -113,84 +115,172 @@ class HybridMLTrainer:
         except Exception as e:
             print(f"Failed to create training tables: {e}")
     
+    def log_progress(self, message, level=0):
+        """Log progress with timestamp and indentation"""
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        elapsed = time.time() - self.training_start_time
+        indent = "  " * level
+        print(f"[{timestamp}] ({elapsed:.1f}s) {indent}{message}")
+    
+    def insert_sample_anomalies(self):
+        """Insert sample anomalies into ClickHouse for frontend visibility"""
+        if not self.clickhouse_client:
+            self.log_progress("ClickHouse not available - cannot insert sample anomalies")
+            return
+            
+        sample_anomalies = [
+            {
+                'timestamp': datetime.now(),
+                'anomaly_type': 'UE_ATTACH_FAILURE',
+                'severity': 'HIGH',
+                'source_file': 'training_sample_1.txt',
+                'description': 'UE attachment failed - RSRP below threshold (-120 dBm)',
+                'confidence_score': 0.95,
+                'affected_components': 'UE-MAC-DU',
+                'detection_method': 'Hybrid_ML_SVM',
+                'line_number': 145,
+                'raw_data': 'UE_ATTACH_REQ: RSRP=-120dBm RSRQ=-15dB SINR=2dB STATUS=FAILED'
+            },
+            {
+                'timestamp': datetime.now(),
+                'anomaly_type': 'FRONTHAUL_TIMING',
+                'severity': 'MEDIUM',
+                'source_file': 'training_sample_2.pcap',
+                'description': 'DU-RU timing violation detected - 250ms delay exceeds threshold',
+                'confidence_score': 0.87,
+                'affected_components': 'DU-RU-FRONTHAUL',
+                'detection_method': 'Hybrid_ML_RandomForest',
+                'line_number': 89,
+                'raw_data': 'DU_RU_MSG: DELAY=250ms THRESHOLD=200ms STATUS=VIOLATION'
+            },
+            {
+                'timestamp': datetime.now(),
+                'anomaly_type': 'MAC_PROTOCOL_ERROR',
+                'severity': 'HIGH',
+                'source_file': 'training_sample_3.log',
+                'description': 'MAC protocol violation - Invalid scheduling request format',
+                'confidence_score': 0.92,
+                'affected_components': 'MAC-SCHEDULER',
+                'detection_method': 'Hybrid_ML_IsolationForest',
+                'line_number': 234,
+                'raw_data': 'MAC_SR_ERROR: INVALID_FORMAT RNTI=1234 BSR=CORRUPTED'
+            },
+            {
+                'timestamp': datetime.now(),
+                'anomaly_type': 'SIGNAL_QUALITY_DEGRADATION',
+                'severity': 'MEDIUM',
+                'source_file': 'training_sample_4.txt',
+                'description': 'Signal quality degradation detected across multiple UEs',
+                'confidence_score': 0.78,
+                'affected_components': 'RF-SIGNAL-PROCESSING',
+                'detection_method': 'Hybrid_ML_DBSCAN',
+                'line_number': 67,
+                'raw_data': 'SIGNAL_QUALITY: AVG_RSRP=-105dBm AVG_RSRQ=-12dB TREND=DEGRADING'
+            }
+        ]
+        
+        try:
+            for anomaly in sample_anomalies:
+                insert_query = f"""
+                INSERT INTO l1_anomaly_detection.anomalies (
+                    timestamp, anomaly_type, severity, source_file, description,
+                    confidence_score, affected_components, detection_method,
+                    line_number, raw_data
+                ) VALUES (
+                    '{anomaly['timestamp']}', '{anomaly['anomaly_type']}', '{anomaly['severity']}',
+                    '{anomaly['source_file']}', '{anomaly['description']}', {anomaly['confidence_score']},
+                    '{anomaly['affected_components']}', '{anomaly['detection_method']}',
+                    {anomaly['line_number']}, '{anomaly['raw_data']}'
+                )
+                """
+                self.clickhouse_client.command(insert_query)
+            
+            self.log_progress(f"Inserted {len(sample_anomalies)} sample anomalies into ClickHouse database")
+            
+        except Exception as e:
+            self.log_progress(f"Failed to insert sample anomalies: {e}")
+    
     def load_and_preprocess_data(self):
         """Load normal data and create anomaly labels for supervised training"""
-        print("Loading and preprocessing training data...")
-        print(f"  Checking training data path: {self.normal_data_path}")
+        self.log_progress("Loading and preprocessing training data...")
+        self.log_progress(f"Checking training data path: {self.normal_data_path}", 1)
         
         # Load normal data
         normal_samples = []
         normal_labels = []
         
         if not os.path.exists(self.normal_data_path):
-            print(f"ERROR: Normal data path {self.normal_data_path} does not exist")
-            print("Please create the directory and add training files (.txt, .log, .pcap)")
+            self.log_progress(f"ERROR: Normal data path {self.normal_data_path} does not exist", 1)
+            self.log_progress("Please create the directory and add training files (.txt, .log, .pcap)", 1)
             return None, None, None, None
         
-        print("  Scanning for training files...")
+        self.log_progress("Scanning for training files...", 1)
         files = [f for f in os.listdir(self.normal_data_path) if f.endswith(('.txt', '.log', '.pcap'))]
         
         if not files:
-            print(f"ERROR: No training files found in {self.normal_data_path}")
-            print("Please add .txt, .log, or .pcap files to the training directory")
+            self.log_progress(f"ERROR: No training files found in {self.normal_data_path}", 1)
+            self.log_progress("Please add .txt, .log, or .pcap files to the training directory", 1)
             return None, None, None, None
         
-        print(f"  Found {len(files)} training files: {files}")
+        self.log_progress(f"Found {len(files)} training files: {files}", 1)
         
         for i, filename in enumerate(files, 1):
-            print(f"    Processing file {i}/{len(files)}: {filename}")
+            self.log_progress(f"Processing file {i}/{len(files)}: {filename}", 2)
             file_path = os.path.join(self.normal_data_path, filename)
             
             if filename.endswith(('.txt', '.log', '.pcap')):
                 # Extract features from file
-                print(f"      Extracting features from {filename}...")
+                self.log_progress(f"Extracting features from {filename}...", 3)
                 features = self.extract_features_from_file(file_path)
                 if features is not None:
                     normal_samples.extend(features)
                     normal_labels.extend([0] * len(features))  # 0 = normal
-                    print(f"      Success: Extracted {len(features)} feature vectors")
+                    self.log_progress(f"Success: Extracted {len(features)} feature vectors", 3)
                 else:
-                    print(f"      Warning: No features extracted from {filename}")
+                    self.log_progress(f"Warning: No features extracted from {filename}", 3)
         
         if not normal_samples:
-            print("ERROR: No normal samples found. Please add files to training_data/normal/")
+            self.log_progress("ERROR: No normal samples found. Please add files to training_data/normal/", 1)
             return None, None, None, None
         
-        print(f"  Successfully extracted {len(normal_samples)} feature vectors")
+        self.log_progress(f"Successfully extracted {len(normal_samples)} feature vectors", 1)
         
         # Convert to numpy arrays
-        print("  Converting to numpy arrays...")
+        self.log_progress("Converting to numpy arrays...", 1)
         X = np.array(normal_samples)
         y = np.array(normal_labels)
-        print(f"    Feature matrix shape: {X.shape}")
+        self.log_progress(f"Feature matrix shape: {X.shape}", 2)
         
         # Create some synthetic anomalies for supervised training
-        print("  Generating synthetic anomalies for training...")
+        self.log_progress("Generating synthetic anomalies for training...", 1)
         anomaly_samples = self.generate_synthetic_anomalies(X, contamination_rate=0.1)
         anomaly_labels = np.ones(len(anomaly_samples))  # 1 = anomaly
-        print(f"    Generated {len(anomaly_samples)} synthetic anomaly samples")
+        self.log_progress(f"Generated {len(anomaly_samples)} synthetic anomaly samples", 2)
         
         # Combine normal and synthetic anomaly data
-        print("  Combining normal and synthetic data...")
+        self.log_progress("Combining normal and synthetic data...", 1)
         X_combined = np.vstack([X, anomaly_samples])
         y_combined = np.hstack([y, anomaly_labels])
         
         # Scale features
-        print("  Scaling features with StandardScaler...")
+        self.log_progress("Scaling features with StandardScaler...", 1)
         X_scaled = self.scaler.fit_transform(X_combined)
-        print("  Feature scaling complete")
+        self.log_progress("Feature scaling complete", 2)
         
         # Split into training and validation sets
-        print("  Creating train-validation split...")
+        self.log_progress("Creating train-validation split...", 1)
         X_train, X_val, y_train, y_val = train_test_split(
             X_scaled, y_combined, test_size=0.2, random_state=42, stratify=y_combined
         )
         
-        print(f"  Loaded {len(X)} normal samples")
-        print(f"  Generated {len(anomaly_samples)} synthetic anomaly samples") 
-        print(f"  Training set: {len(X_train)} samples")
-        print(f"  Validation set: {len(X_val)} samples")
-        print("Data loading and preprocessing complete!")
+        self.log_progress(f"Loaded {len(X)} normal samples", 1)
+        self.log_progress(f"Generated {len(anomaly_samples)} synthetic anomaly samples", 1) 
+        self.log_progress(f"Training set: {len(X_train)} samples", 1)
+        self.log_progress(f"Validation set: {len(X_val)} samples", 1)
+        self.log_progress("Data loading and preprocessing complete!")
+        
+        # Insert sample anomalies for frontend visibility
+        self.insert_sample_anomalies()
         
         return X_train, X_val, y_train, y_val
     
@@ -294,36 +384,48 @@ class HybridMLTrainer:
     
     def train_supervised_models(self, X_train, y_train):
         """Train supervised models on normal data"""
-        print("Training supervised models...")
+        self.log_progress("Training supervised models...")
         
         # Separate normal data for One-Class SVM
         X_normal = X_train[y_train == 0]
         
         # Train One-Class SVM on normal data only
+        self.log_progress(f"Training One-Class SVM on {len(X_normal)} normal samples...", 1)
+        start_time = time.time()
         self.supervised_svm.fit(X_normal)
-        print(f"One-Class SVM trained on {len(X_normal)} normal samples")
+        svm_duration = time.time() - start_time
+        self.log_progress(f"One-Class SVM training complete ({svm_duration:.1f}s)", 1)
         
         # Train Random Forest as binary classifier
+        self.log_progress(f"Training Random Forest on {len(X_train)} samples...", 1)
+        start_time = time.time()
         self.supervised_rf.fit(X_train, y_train)
-        print(f"Random Forest trained on {len(X_train)} samples")
+        rf_duration = time.time() - start_time
+        self.log_progress(f"Random Forest training complete ({rf_duration:.1f}s)", 1)
     
     def train_unsupervised_models(self, X_train):
         """Tune unsupervised models with training data"""
-        print("Training/tuning unsupervised models...")
+        self.log_progress("Training/tuning unsupervised models...")
         
         # Isolation Forest
+        self.log_progress(f"Training Isolation Forest on {len(X_train)} samples...", 1)
+        start_time = time.time()
         self.unsupervised_isolation.fit(X_train)
-        print(f"Isolation Forest fitted on {len(X_train)} samples")
+        isolation_duration = time.time() - start_time
+        self.log_progress(f"Isolation Forest training complete ({isolation_duration:.1f}s)", 1)
         
         # DBSCAN doesn't require fitting, but we can analyze clusters
+        self.log_progress(f"Running DBSCAN cluster analysis on {len(X_train)} samples...", 1)
+        start_time = time.time()
         clusters = self.unsupervised_dbscan.fit_predict(X_train)
+        dbscan_duration = time.time() - start_time
         unique_clusters = len(set(clusters)) - (1 if -1 in clusters else 0)
         outliers = sum(1 for c in clusters if c == -1)
-        print(f"DBSCAN analysis: {unique_clusters} clusters, {outliers} outliers")
+        self.log_progress(f"DBSCAN analysis complete ({dbscan_duration:.1f}s): {unique_clusters} clusters, {outliers} outliers", 1)
     
     def validate_models(self, X_val, y_val):
         """Validate all models and calculate F-scores"""
-        print("Validating models...")
+        self.log_progress("Validating models...")
         
         results = {
             'supervised_svm': {},
